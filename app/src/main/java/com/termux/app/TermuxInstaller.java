@@ -84,6 +84,15 @@ final class TermuxInstaller {
 
             int uid = android.os.Process.myUid();
 
+            android.util.Log.i(LOG_TAG,
+                "HSUM actual: " + actual.st_dev + ":" + actual.st_ino +
+                " uid=" + actual.st_uid);
+
+            android.util.Log.i(LOG_TAG,
+                "HSUM legacy: " + legacy.st_dev + ":" + legacy.st_ino +
+                " uid=" + legacy.st_uid);
+
+
             return android.system.OsConstants.S_ISDIR(actual.st_mode)
                 && android.system.OsConstants.S_ISDIR(legacy.st_mode)
                 && actual.st_uid == uid
@@ -92,8 +101,8 @@ final class TermuxInstaller {
                 && actual.st_ino == legacy.st_ino;
 
         } catch (Exception e) {
-            Logger.logError(LOG_TAG,
-                "HSUM filesystem validation failed: " + e);
+            android.util.Log.e(LOG_TAG,
+                "HSUM filesystem validation failed", e);
             return false;
         }
     }
@@ -115,9 +124,29 @@ final class TermuxInstaller {
 
             Logger.logError(LOG_TAG, bootstrapErrorMessage);
             sendBootstrapCrashReportNotification(activity, bootstrapErrorMessage);
-            MessageDialogUtils.exitAppWithErrorMessage(activity,
-                activity.getString(R.string.bootstrap_error_title),
-                bootstrapErrorMessage);
+            if (android.os.Build.VERSION.SDK_INT >= 31
+                    && android.os.UserManager.isHeadlessSystemUserMode()) {
+
+                new AlertDialog.Builder(activity)
+                    .setTitle("Termux-HSUM")
+                    .setMessage(
+                        "Legacy filesystem mapping is not ready. " +
+                        "Verify the application data directory and retry.")
+                    .setCancelable(false)
+                    .setPositiveButton("Retry validation", (dialog, which) -> {
+                        if (!activity.isFinishing() && !activity.isDestroyed())
+                            setupBootstrapIfNeeded(activity, whenDone);
+                    })
+                    .setNegativeButton("Exit", (dialog, which) -> {
+                        activity.finish();
+                    })
+                    .show();
+
+            } else {
+                MessageDialogUtils.exitAppWithErrorMessage(activity,
+                    activity.getString(R.string.bootstrap_error_title),
+                    bootstrapErrorMessage);
+            }
             return;
         }
 
