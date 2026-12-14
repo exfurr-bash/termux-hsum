@@ -1,20 +1,43 @@
-name: Build
+name: Build Termux-HSUM
 
 on:
   push:
     branches:
-      - master
-      - 'github-releases/**'
-  pull_request:
-    branches:
-      - master
+      - hsum-v0.118.3
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Clone repository
         uses: actions/checkout@v4
+
+      - name: Setup Java for Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK and NDK
+        run: |
+          (set +o pipefail; yes | sdkmanager --licenses)
+          sdkmanager "platforms;android-31" "build-tools;30.0.3" "ndk;22.1.7171670"
+
+      - name: Setup Java for Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Verify build environment
+        run: |
+          java -version
+          chmod +x gradlew
+          ./gradlew --version
 
       - name: Build APKs
         shell: bash {0}
