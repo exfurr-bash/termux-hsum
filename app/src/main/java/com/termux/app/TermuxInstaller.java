@@ -62,6 +62,42 @@ final class TermuxInstaller {
 
     private static final String LOG_TAG = "TermuxInstaller";
 
+
+    /**
+     * Validate legacy filesystem mapping on headless system user devices.
+     */
+    private static boolean isHsumFilesystemCompatible(Activity activity) {
+        if (android.os.Build.VERSION.SDK_INT < 31)
+            return false;
+
+        if (!android.os.UserManager.isHeadlessSystemUserMode())
+            return false;
+
+        try {
+            android.system.StructStat actual =
+                android.system.Os.stat(
+                    activity.getFilesDir().getAbsolutePath());
+
+            android.system.StructStat legacy =
+                android.system.Os.stat(
+                    TermuxConstants.TERMUX_FILES_DIR_PATH);
+
+            int uid = android.os.Process.myUid();
+
+            return android.system.OsConstants.S_ISDIR(actual.st_mode)
+                && android.system.OsConstants.S_ISDIR(legacy.st_mode)
+                && actual.st_uid == uid
+                && legacy.st_uid == uid
+                && actual.st_dev == legacy.st_dev
+                && actual.st_ino == legacy.st_ino;
+
+        } catch (Exception e) {
+            Logger.logError(LOG_TAG,
+                "HSUM filesystem validation failed: " + e);
+            return false;
+        }
+    }
+
     /** Performs bootstrap setup if necessary. */
     static void setupBootstrapIfNeeded(final Activity activity, final Runnable whenDone) {
         String bootstrapErrorMessage;
@@ -69,14 +105,14 @@ final class TermuxInstaller {
 
         // This will also call Context.getFilesDir(), which should ensure that termux files directory
         // is created if it does not already exist
-        filesDirectoryAccessibleError = TermuxFileUtils.isTermuxFilesDirectoryAccessible(activity, true, true);
-        boolean isFilesDirectoryAccessible = filesDirectoryAccessibleError == null;
+
 
         // Termux can only be run as the primary user (device owner) since only that
         // account has the expected file system paths. Verify that:
-        if (!PackageUtils.isCurrentUserThePrimaryUser(activity)) {
+        if (!PackageUtils.isCurrentUserThePrimaryUser(activity)
+                && !isHsumFilesystemCompatible(activity)) {
             bootstrapErrorMessage = activity.getString(R.string.bootstrap_error_not_primary_user_message, MarkdownUtils.getMarkdownCodeForString(TERMUX_PREFIX_DIR_PATH, false));
-            Logger.logError(LOG_TAG, "isFilesDirectoryAccessible: " + isFilesDirectoryAccessible);
+
             Logger.logError(LOG_TAG, bootstrapErrorMessage);
             sendBootstrapCrashReportNotification(activity, bootstrapErrorMessage);
             MessageDialogUtils.exitAppWithErrorMessage(activity,
@@ -84,6 +120,9 @@ final class TermuxInstaller {
                 bootstrapErrorMessage);
             return;
         }
+
+        filesDirectoryAccessibleError = TermuxFileUtils.isTermuxFilesDirectoryAccessible(activity, true, true);
+        boolean isFilesDirectoryAccessible = filesDirectoryAccessibleError == null;
 
         if (!isFilesDirectoryAccessible) {
             bootstrapErrorMessage = Error.getMinimalErrorString(filesDirectoryAccessibleError) + "\nTERMUX_FILES_DIR: " + MarkdownUtils.getMarkdownCodeForString(TermuxConstants.TERMUX_FILES_DIR_PATH, false);
